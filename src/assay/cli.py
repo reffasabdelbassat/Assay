@@ -14,6 +14,7 @@ from assay.providers.base import Provider
 from assay.providers.factory import create_provider as provider_factory
 from assay.report import format_comparison_report
 from assay.regression import compare_runs, format_regression_report
+from assay.repeats import run_repeated_evaluation
 from assay.runner import run_evaluation
 
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
@@ -91,6 +92,42 @@ def compare(
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Comparison {comparison_id}")
     typer.echo(format_comparison_report(results))
+
+
+@app.command()
+def repeat(
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="Input JSONL dataset"),
+    config: Path = typer.Option(..., "--config", "-c", exists=True, readable=True, help="YAML config file"),
+    repeats: int = typer.Option(3, "--repeats", min=2, max=10, help="Number of fresh runs (2 to 10)"),
+) -> None:
+    """Run repeated uncached evaluations and measure score variation."""
+    settings = load_config(config)
+    examples = load_dataset(dataset)
+    try:
+        provider = create_provider(settings)
+        judge_provider = None
+        if settings.judge is not None:
+            judge_provider = create_comparison_provider(
+                settings.judge.provider,
+                settings.judge.timeout_seconds,
+            )
+        result = asyncio.run(run_repeated_evaluation(
+            examples, settings, provider, repeats=repeats, judge_provider=judge_provider,
+        ))
+    except (ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo("Repeat  Run ID  Accuracy  Average latency  Cost")
+    for index, run in enumerate(result["runs"], 1):
+        accuracy = run["accuracy"]
+        accuracy_text = f"{accuracy:.1%}" if accuracy is not None else "n/a"
+        typer.echo(
+            f"{index:<7} {run['run_id']:<7} {accuracy_text:<9} "
+            f"{(run['average_latency_ms'] or 0):>8.1f} ms  ${(run['total_cost'] or 0):.6f}"
+        )
+    average = result["average_accuracy"]
+    stddev = result["accuracy_stddev"]
+    typer.echo(f"Mean accuracy: {average:.1%}" if average is not None else "Mean accuracy: n/a")
+    typer.echo(f"Accuracy std dev: {stddev:.1%}" if stddev is not None else "Accuracy std dev: n/a")
 
 
 @app.command()
