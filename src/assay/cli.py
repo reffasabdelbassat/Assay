@@ -99,6 +99,11 @@ def regress(
     baseline_name: str | None = typer.Option(None, "--baseline-name", help="Named baseline to compare from"),
     run_id: int = typer.Option(..., "--run-id", min=1, help="Newer run to compare against the baseline"),
     database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
+    max_drop: float = typer.Option(0.02, "--max-drop", min=0.0, max=1.0,
+                                   help="Fail if accuracy falls by more than this fraction (default 0.02)"),
+    bootstrap_samples: int = typer.Option(2000, "--bootstrap-samples", min=1,
+                                          help="Number of paired bootstrap resamples"),
+    seed: int = typer.Option(0, "--seed", help="Seed for reproducible bootstrap resampling"),
 ) -> None:
     """Show which stable examples improved, regressed, or stayed the same."""
     from assay.storage import Storage
@@ -112,12 +117,18 @@ def regress(
             if baseline is None:
                 raise ValueError(f"Baseline {baseline_name!r} does not exist")
             baseline_run_id = baseline["run_id"]
-        result = compare_runs(storage, baseline_run_id, run_id)
+        result = compare_runs(
+            storage, baseline_run_id, run_id, bootstrap_samples=bootstrap_samples, seed=seed,
+        )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     finally:
         storage.close()
     typer.echo(format_regression_report(result))
+    delta = result["accuracy_delta"]
+    if delta is not None and delta < -max_drop:
+        typer.echo(f"FAIL: accuracy drop {abs(delta):.1%} exceeds the {max_drop:.1%} limit.")
+        raise typer.Exit(code=1)
 
 
 @baseline_app.command("set")

@@ -21,7 +21,7 @@ assay run data/sample.jsonl --config config.yaml --no-cache
 assay compare data/sample.jsonl --config comparison.example.yaml
 assay compare data/sample.jsonl --config comparison-pairwise.example.yaml
 assay baseline set release --run-id 12 --database assay.sqlite3
-assay regress --baseline-name release --run-id 18 --database assay.sqlite3
+assay regress --baseline-name release --run-id 18 --database assay.sqlite3 --max-drop 0.02
 assay baseline list --database assay.sqlite3
 ```
 
@@ -29,7 +29,7 @@ The comparison config runs every configured model against every named prompt ver
 
 The report shows each provider/model/prompt combination with accuracy, average latency, and total cost, then names the most accurate, fastest, and cheapest configuration.
 
-`assay baseline set NAME --run-id ID` marks a run as a named baseline; `assay baseline list` shows the saved baselines. `assay regress` accepts either `--baseline-name NAME` or `--baseline-run-id ID`, compares runs by `example_key`, and lists questions that improved, regressed, stayed the same, were added, or were removed. Accuracy for both runs is calculated over shared examples that have a correctness score.
+`assay baseline set NAME --run-id ID` marks a run as a named baseline; `assay baseline list` shows the saved baselines. `assay regress` accepts either `--baseline-name NAME` or `--baseline-run-id ID`, compares runs by `example_key`, and lists questions that improved, regressed, stayed the same, were added, or were removed. Accuracy for both runs is calculated over shared examples that have a correctness score. It reports a paired 95% bootstrap interval for the accuracy change; `--seed` makes resampling repeatable. By default, the command exits with failure if accuracy drops by more than 2 percentage points; adjust `--max-drop` to change the limit.
 
 Use `comparison-pairwise.example.yaml` or add `pairwise: true` (or `--pairwise`) to ask the configured judge which answer is better for each example and prompt version. The judge randomizes answer order by default, and report rows include wins, losses, ties, and the judge cost share. Pairwise mode needs at least two candidate models and a judge price entry.
 

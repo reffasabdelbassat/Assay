@@ -2,7 +2,7 @@ from typer.testing import CliRunner
 
 from assay.cli import app
 from assay.models import AssayConfig, DatasetExample, ProviderResponse, ScoreResult
-from assay.regression import compare_runs, format_regression_report
+from assay.regression import compare_runs, format_regression_report, paired_bootstrap_interval
 from assay.storage import Storage
 
 
@@ -53,6 +53,7 @@ def test_regression_matches_stable_example_keys_and_classifies_changes(tmp_path)
     assert result["counts"]["improved"] == 1
     assert result["counts"]["regressed"] == 1
     assert "improved" in format_regression_report(result)
+    assert "95% paired bootstrap CI" in format_regression_report(result)
     storage.close()
 
 
@@ -77,5 +78,15 @@ def test_named_baseline_can_be_set_listed_and_used_for_regression(tmp_path) -> N
         "regress", "--baseline-name", "release", "--run-id", str(current_run),
         "--database", str(database),
     ])
-    assert regression_result.exit_code == 0, regression_result.output
+    assert regression_result.exit_code == 1, regression_result.output
     assert "regressed" in regression_result.output
+    assert "FAIL: accuracy drop 100.0% exceeds the 2.0% limit." in regression_result.output
+
+
+def test_paired_bootstrap_interval_is_seed_reproducible_and_covers_no_change() -> None:
+    differences = [1.0, 0.0, -1.0, 0.0]
+    interval = paired_bootstrap_interval(differences, samples=1000, seed=47)
+
+    assert interval == paired_bootstrap_interval(differences, samples=1000, seed=47)
+    assert interval is not None
+    assert interval[0] <= 0 <= interval[1]
