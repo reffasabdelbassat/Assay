@@ -18,7 +18,9 @@ from assay.runner import run_evaluation
 
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
 audit_app = typer.Typer(help="Blindly audit judge scores against human labels.")
+baseline_app = typer.Typer(help="Manage named evaluation baselines.")
 app.add_typer(audit_app, name="audit")
+app.add_typer(baseline_app, name="baseline")
 
 
 def create_provider(settings: AssayConfig) -> Provider:
@@ -93,7 +95,8 @@ def compare(
 
 @app.command()
 def regress(
-    baseline_run_id: int = typer.Option(..., "--baseline-run-id", min=1, help="Run to compare from"),
+    baseline_run_id: int | None = typer.Option(None, "--baseline-run-id", min=1, help="Run to compare from"),
+    baseline_name: str | None = typer.Option(None, "--baseline-name", help="Named baseline to compare from"),
     run_id: int = typer.Option(..., "--run-id", min=1, help="Newer run to compare against the baseline"),
     database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
 ) -> None:
@@ -102,12 +105,58 @@ def regress(
 
     storage = Storage(database)
     try:
+        if (baseline_run_id is None) == (baseline_name is None):
+            raise ValueError("Set exactly one of --baseline-run-id or --baseline-name")
+        if baseline_name is not None:
+            baseline = storage.get_baseline(baseline_name)
+            if baseline is None:
+                raise ValueError(f"Baseline {baseline_name!r} does not exist")
+            baseline_run_id = baseline["run_id"]
         result = compare_runs(storage, baseline_run_id, run_id)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     finally:
         storage.close()
     typer.echo(format_regression_report(result))
+
+
+@baseline_app.command("set")
+def baseline_set(
+    name: str = typer.Argument(..., help="Name for this baseline"),
+    run_id: int = typer.Option(..., "--run-id", min=1, help="Existing run to mark as baseline"),
+    database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
+) -> None:
+    """Set or replace a named baseline run."""
+    from assay.storage import Storage
+
+    storage = Storage(database)
+    try:
+        storage.set_baseline(name, run_id)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    finally:
+        storage.close()
+    typer.echo(f"Baseline {name!r} now points to run {run_id}.")
+
+
+@baseline_app.command("list")
+def baseline_list(
+    database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
+) -> None:
+    """List named baselines in the database."""
+    from assay.storage import Storage
+
+    storage = Storage(database)
+    try:
+        baselines = storage.list_baselines()
+    finally:
+        storage.close()
+    if not baselines:
+        typer.echo("No baselines set.")
+        return
+    typer.echo("Name                 Run ID  Set at")
+    for baseline in baselines:
+        typer.echo(f"{baseline['name']:<20} {baseline['run_id']:<7} {baseline['set_at']}")
 
 
 @audit_app.command("export")

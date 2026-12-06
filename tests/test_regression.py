@@ -1,3 +1,6 @@
+from typer.testing import CliRunner
+
+from assay.cli import app
 from assay.models import AssayConfig, DatasetExample, ProviderResponse, ScoreResult
 from assay.regression import compare_runs, format_regression_report
 from assay.storage import Storage
@@ -51,3 +54,28 @@ def test_regression_matches_stable_example_keys_and_classifies_changes(tmp_path)
     assert result["counts"]["regressed"] == 1
     assert "improved" in format_regression_report(result)
     storage.close()
+
+
+def test_named_baseline_can_be_set_listed_and_used_for_regression(tmp_path) -> None:
+    database = tmp_path / "baseline.sqlite3"
+    storage = Storage(database)
+    baseline_run = _store_run(storage, [("question", True)])
+    current_run = _store_run(storage, [("question", False)])
+    storage.close()
+
+    runner = CliRunner()
+    set_result = runner.invoke(app, [
+        "baseline", "set", "release", "--run-id", str(baseline_run), "--database", str(database),
+    ])
+    assert set_result.exit_code == 0, set_result.output
+    list_result = runner.invoke(app, ["baseline", "list", "--database", str(database)])
+    assert list_result.exit_code == 0, list_result.output
+    assert "release" in list_result.output
+    assert str(baseline_run) in list_result.output
+
+    regression_result = runner.invoke(app, [
+        "regress", "--baseline-name", "release", "--run-id", str(current_run),
+        "--database", str(database),
+    ])
+    assert regression_result.exit_code == 0, regression_result.output
+    assert "regressed" in regression_result.output

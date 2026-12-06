@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +107,11 @@ class Storage:
             cost REAL NOT NULL,
             latency_ms REAL NOT NULL,
             UNIQUE(comparison_id,example_key,prompt_version,provider_a,model_a,provider_b,model_b)
+        );
+        CREATE TABLE IF NOT EXISTS baselines (
+            name TEXT PRIMARY KEY,
+            run_id INTEGER NOT NULL REFERENCES runs(id),
+            set_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_examples_run ON examples(run_id);
         CREATE INDEX IF NOT EXISTS idx_scores_response ON scores(response_id);
@@ -264,6 +270,25 @@ class Storage:
                 item["passed"] = None
             result.append(item)
         return result
+
+    def set_baseline(self, name: str, run_id: int) -> None:
+        """Set or replace a named baseline with an existing run."""
+        if not name.strip():
+            raise ValueError("Baseline name must not be empty")
+        if not self.connection.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
+            raise ValueError(f"Run {run_id} does not exist")
+        self.connection.execute("""INSERT INTO baselines(name,run_id,set_at) VALUES(?,?,?)
+            ON CONFLICT(name) DO UPDATE SET run_id=excluded.run_id,set_at=excluded.set_at""",
+            (name, run_id, datetime.now(timezone.utc).isoformat()))
+        self.connection.commit()
+
+    def get_baseline(self, name: str) -> dict[str, Any] | None:
+        row = self.connection.execute("SELECT name,run_id,set_at FROM baselines WHERE name=?", (name,)).fetchone()
+        return None if row is None else dict(row)
+
+    def list_baselines(self) -> list[dict[str, Any]]:
+        rows = self.connection.execute("SELECT name,run_id,set_at FROM baselines ORDER BY name").fetchall()
+        return [dict(row) for row in rows]
 
     def judge_audit_items(self, run_id: int, limit: int = 50, *, seed: int = 0) -> list[dict[str, Any]]:
         """Return a reproducible random sample of blindable judged answers."""
