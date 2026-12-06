@@ -13,6 +13,7 @@ from assay.models import AssayConfig, ComparisonConfig
 from assay.providers.base import Provider
 from assay.providers.factory import create_provider as provider_factory
 from assay.report import format_comparison_report
+from assay.regression import compare_runs, format_regression_report
 from assay.runner import run_evaluation
 
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
@@ -88,6 +89,25 @@ def compare(
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Comparison {comparison_id}")
     typer.echo(format_comparison_report(results))
+
+
+@app.command()
+def regress(
+    baseline_run_id: int = typer.Option(..., "--baseline-run-id", min=1, help="Run to compare from"),
+    run_id: int = typer.Option(..., "--run-id", min=1, help="Newer run to compare against the baseline"),
+    database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
+) -> None:
+    """Show which stable examples improved, regressed, or stayed the same."""
+    from assay.storage import Storage
+
+    storage = Storage(database)
+    try:
+        result = compare_runs(storage, baseline_run_id, run_id)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    finally:
+        storage.close()
+    typer.echo(format_regression_report(result))
 
 
 @audit_app.command("export")

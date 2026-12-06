@@ -238,6 +238,33 @@ class Storage:
         rows = self.connection.execute("SELECT * FROM pairwise_scores WHERE comparison_id=? ORDER BY id", (comparison_id,)).fetchall()
         return [dict(row) for row in rows]
 
+    def run_examples_with_scores(self, run_id: int) -> list[dict[str, Any]]:
+        """Fetch one run's stable example keys and available correctness signals."""
+        run = self.connection.execute("SELECT config_json FROM runs WHERE id=?", (run_id,)).fetchone()
+        if run is None:
+            raise ValueError(f"Run {run_id} does not exist")
+        config = json.loads(run["config_json"])
+        exact_match_enabled = config.get("scorers", {}).get("exact_match", True)
+        rows = self.connection.execute("""SELECT e.example_key,e.input,e.expected,r.output,r.error,
+                exact.passed AS exact_passed,judge.passed AS judge_passed,
+                judge.score AS judge_score,judge.details_json AS judge_details_json
+            FROM examples e
+            LEFT JOIN responses r ON r.example_id=e.id
+            LEFT JOIN scores exact ON exact.response_id=r.id AND exact.scorer='exact_match'
+            LEFT JOIN scores judge ON judge.response_id=r.id AND judge.scorer='llm_judge'
+            WHERE e.run_id=? ORDER BY e.example_key""", (run_id,)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            if item["judge_passed"] is not None:
+                item["passed"] = bool(item["judge_passed"])
+            elif exact_match_enabled:
+                item["passed"] = bool(item["exact_passed"])
+            else:
+                item["passed"] = None
+            result.append(item)
+        return result
+
     def judge_audit_items(self, run_id: int, limit: int = 50, *, seed: int = 0) -> list[dict[str, Any]]:
         """Return a reproducible random sample of blindable judged answers."""
         rows = self.connection.execute("""SELECT r.id AS response_id,e.input AS question,r.output AS answer
