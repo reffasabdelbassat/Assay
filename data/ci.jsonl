@@ -1,0 +1,5 @@
+{"id":"france","input":"What is the capital of France? Reply with only the city name.","expected":"Paris"}
+{"id":"japan","input":"What is the capital of Japan? Reply with only the city name.","expected":"Tokyo"}
+{"id":"kenya","input":"What is the capital of Kenya? Reply with only the city name.","expected":"Nairobi"}
+{"id":"canada","input":"What is the capital of Canada? Reply with only the city name.","expected":"Ottawa"}
+{"id":"brazil","input":"What is the capital of Brazil? Reply with only the city name.","expected":"Brasilia"}

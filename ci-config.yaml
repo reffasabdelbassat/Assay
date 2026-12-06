@@ -1,0 +1,21 @@
+provider: anthropic
+model: claude-haiku-5-5
+system_prompt: "Answer accurately and follow the requested format exactly."
+prompt_template: "{input}"
+generation:
+  temperature: 0.0
+  max_tokens: 32
+  concurrency: 2
+  retries: 1
+  timeout_seconds: 30
+prices:
+  input_per_token: 0.0000001
+  output_per_token: 0.0000005
+scorers:
+  exact_match: true
+  contains_text: false
+  regex_match: false
+  valid_json: false
+  case_sensitive: false
+  strip_whitespace: true
+database: .assay-ci.sqlite3

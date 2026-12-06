@@ -1,0 +1,81 @@
+name: Assay evaluation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Assay
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Restore main branch evaluation cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .assay-ci.sqlite3
+          key: assay-main-${{ github.run_id }}
+          restore-keys: |
+            assay-main-
+
+      - name: Check live evaluation settings
+        id: evaluation_gate
+        env:
+          ASSAY_LIVE_EVAL: ${{ vars.ASSAY_LIVE_EVAL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        shell: bash
+        run: |
+          if [[ "$ASSAY_LIVE_EVAL" == "true" && -n "$ANTHROPIC_API_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Live model evaluation is disabled; tests still ran."
+          fi
+
+      - name: Run evaluation and compare with baseline
+        if: steps.evaluation_gate.outputs.enabled == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(assay run data/ci.jsonl --config ci-config.yaml)"
+          printf '%s\n' "$output"
+          run_id="$(printf '%s\n' "$output" | sed -n 's/^Run \([0-9][0-9]*\)$/\1/p' | tail -n 1)"
+          if [[ -z "$run_id" ]]; then
+            echo "Could not read the Assay run ID." >&2
+            exit 1
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            assay baseline set main --run-id "$run_id" --database .assay-ci.sqlite3
+          elif assay baseline list --database .assay-ci.sqlite3 | grep -q '^main '; then
+            assay regress --baseline-name main --run-id "$run_id" \
+              --database .assay-ci.sqlite3 --max-drop 0.02
+          else
+            echo "No main baseline is cached yet; this PR run is recorded without regression comparison."
+          fi
+
+      - name: Save updated main evaluation cache
+        if: >-
+          steps.evaluation_gate.outputs.enabled == 'true' &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: .assay-ci.sqlite3
+          key: assay-main-${{ github.run_id }}

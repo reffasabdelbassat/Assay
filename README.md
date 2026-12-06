@@ -34,6 +34,8 @@ The report shows each provider/model/prompt combination with accuracy, average l
 
 `assay repeat` runs the same dataset 2–10 times, always bypassing the response cache so each run gets fresh model answers. It reports each run's accuracy, cost, and latency plus mean accuracy and population standard deviation.
 
+The included `.github/workflows/evaluation.yml` runs the fake-provider test suite on pull requests and pushes to `main`. It can also run the five-question Anthropic benchmark, compare pull requests to the cached `main` baseline, and preserve the SQLite response cache. Live calls are disabled by default; enable them by adding the `ANTHROPIC_API_KEY` repository secret and setting the repository variable `ASSAY_LIVE_EVAL` to `true`. If no baseline has been cached from a `main` run yet, the first pull request evaluation is recorded without a regression check.
+
 Use `comparison-pairwise.example.yaml` or add `pairwise: true` (or `--pairwise`) to ask the configured judge which answer is better for each example and prompt version. The judge randomizes answer order by default, and report rows include wins, losses, ties, and the judge cost share. Pairwise mode needs at least two candidate models and a judge price entry.
 
 ## AI judge scorer

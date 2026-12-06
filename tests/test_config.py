@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from assay.config import load_comparison_config, load_price_catalog
+from assay.config import load_comparison_config, load_config, load_price_catalog
+from assay.dataset import load_dataset
 from assay.models import AssayConfig, ComparisonConfig
 
 
@@ -81,3 +82,12 @@ def test_pairwise_config_rejects_duplicate_provider_model_targets() -> None:
             "judge": {"provider": "openai", "model": "judge", "rubric": "Compare answers."},
             "pairwise": True,
         })
+
+
+def test_ci_evaluation_config_and_sample_dataset_are_loadable() -> None:
+    project = Path(__file__).resolve().parents[1]
+    config = load_config(project / "ci-config.yaml")
+    dataset = load_dataset(project / "data" / "ci.jsonl")
+    assert config.provider == "anthropic"
+    assert config.database == ".assay-ci.sqlite3"
+    assert len(dataset) == 5
