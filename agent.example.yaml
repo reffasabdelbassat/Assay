@@ -1,0 +1,8 @@
+# Final answers are evaluated with the built-in scorers enabled here.
+final_scorers:
+  exact_match: true
+  contains_text: true
+  regex_match: true
+  valid_json: true
+  case_sensitive: true
+  strip_whitespace: true

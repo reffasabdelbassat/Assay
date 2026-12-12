@@ -130,3 +130,21 @@ def test_rag_cli_reports_retrieval_metrics_without_live_judge(tmp_path: Path) ->
     assert "recall_at_2" in result.stdout
     assert "0.500 (1 scored)" in result.stdout
     assert json.loads(report.read_text(encoding="utf-8"))["summary"]["averages"]["mrr"] == 0.5
+
+
+def test_agent_cli_reports_tool_and_final_answer_metrics(tmp_path: Path) -> None:
+    dataset = tmp_path / "agent.jsonl"
+    dataset.write_text(json.dumps({
+        "id": "weather", "question": "Weather in Paris?", "answer": "18 C",
+        "expected": "18 C", "expected_tool_path": ["weather"],
+        "observed_tool_path": ["weather", "weather"],
+    }) + "\n", encoding="utf-8")
+    config = tmp_path / "agent.yaml"
+    config.write_text("final_scorers:\n  exact_match: true\n  contains_text: false\n  regex_match: false\n  valid_json: false\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli.app, ["agent-eval", str(dataset), "--config", str(config)])
+
+    assert result.exit_code == 0, result.stdout
+    assert "tool_precision" in result.stdout
+    assert "wasted_tool_calls" in result.stdout
+    assert "exact_match" in result.stdout

@@ -24,6 +24,7 @@ assay compare data/sample.jsonl --config comparison.example.yaml
 assay compare data/sample.jsonl --config comparison-pairwise.example.yaml
 assay repeat data/sample.jsonl --config config.yaml --repeats 5
 assay rag-eval data/rag-sample.jsonl --config rag.example.yaml --output rag-report.json
+assay agent-eval data/agent-sample.jsonl --config agent.example.yaml
 assay baseline set release --run-id 12 --database assay.sqlite3
 assay regress --baseline-name release --run-id 18 --database assay.sqlite3 --max-drop 0.02
 assay baseline list --database assay.sqlite3
@@ -65,6 +66,10 @@ The export takes a random sample from all judge-scored answers in the run. Reusi
 RAG traces use JSONL rows with `id`, `question`, `answer`, `relevant_document_ids`, and `retrieved_documents` (each document has an `id` and `text`). Run `assay rag-eval data/rag-sample.jsonl --config rag.example.yaml` to calculate retrieval recall@k and mean reciprocal rank. Rows without relevance labels are excluded from those metric averages.
 
 To also score faithfulness and answer relevance, add a `judge` section to the RAG YAML with a provider, model, rubric, and optional per-token prices. Faithfulness receives the retrieved document text as context; answer relevance is judged separately using the question and answer. `--output report.json` saves per-example scores and the aggregate summary. RAG judge evaluation uses the configured judge provider and may make API calls; the test suite uses a fake provider only.
+
+## Agent evaluation
+
+Agent traces are JSONL rows with `id`, `question`, `answer`, optional `expected`, `expected_tool_path`, and `observed_tool_path`. Run `assay agent-eval data/agent-sample.jsonl --config agent.example.yaml` to compare ordered tool paths, calculate tool precision/recall/F1 and unnecessary tool calls, and score final answers with the selected built-in scorers. The path similarity score is one minus normalized edit distance, so order and extra or missing calls affect it. Use `--output report.json` to save detailed per-example results. This evaluation is deterministic and needs no model API.
 
 Each dataset line needs an `id` and an `input`; `expected` is optional. `id` is saved as `example_key` and supports comparing the same example across runs. Built-in scorers are `exact_match`, `contains_text`, `regex_match`, and `valid_json`. Regex uses the configured `regex_pattern` when present, otherwise it treats `expected` as the pattern. Scorers requiring an expected value return a failed score when it is absent.
 

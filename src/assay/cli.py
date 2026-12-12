@@ -8,6 +8,7 @@ import typer
 
 from assay.config import load_comparison_config, load_config, load_price_catalog
 from assay.comparison import run_comparison
+from assay.agent import evaluate_agent, load_agent_config, load_agent_dataset
 from assay.dataset import load_dataset
 from assay.models import AssayConfig, ComparisonConfig
 from assay.providers.base import Provider
@@ -127,6 +128,34 @@ def rag_eval(
         typer.echo(f"{metric:<20} {display} ({count} scored)")
     typer.echo(f"Judge cost           ${summary['total_judge_cost']:.6f}")
     typer.echo(f"Judge latency        {summary['total_judge_latency_ms']:.1f} ms")
+    if output is not None:
+        typer.echo(f"Report saved         {output}")
+
+
+@app.command("agent-eval")
+def agent_eval(
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="Agent trace JSONL dataset"),
+    config: Path = typer.Option(..., "--config", "-c", exists=True, readable=True,
+                                help="Agent evaluation YAML config"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Optional JSON report path"),
+) -> None:
+    """Evaluate recorded agent tool paths and final answers."""
+    try:
+        settings = load_agent_config(config)
+        traces = load_agent_dataset(dataset)
+        result = evaluate_agent(traces, settings)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    summary = result["summary"]
+    typer.echo(f"Agent examples       {summary['example_count']}")
+    typer.echo("Metric               Average")
+    for metric, average in summary["averages"].items():
+        typer.echo(f"{metric:<20} {average:.3f}")
     if output is not None:
         typer.echo(f"Report saved         {output}")
 
