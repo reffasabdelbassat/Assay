@@ -15,6 +15,7 @@ from assay.providers.factory import create_provider as provider_factory
 from assay.report import format_comparison_report
 from assay.regression import compare_runs, format_regression_report
 from assay.repeats import run_repeated_evaluation
+from assay.rag import evaluate_rag, load_rag_config, load_rag_dataset
 from assay.runner import run_evaluation
 
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
@@ -92,6 +93,42 @@ def compare(
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Comparison {comparison_id}")
     typer.echo(format_comparison_report(results))
+
+
+@app.command("rag-eval")
+def rag_eval(
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="RAG trace JSONL dataset"),
+    config: Path = typer.Option(..., "--config", "-c", exists=True, readable=True,
+                                help="RAG evaluation YAML config"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Optional JSON report path"),
+) -> None:
+    """Evaluate retrieval quality and optional answer faithfulness and relevance."""
+    try:
+        settings = load_rag_config(config)
+        traces = load_rag_dataset(dataset)
+        judge_provider = (
+            create_comparison_provider(settings.judge.provider, settings.judge.timeout_seconds)
+            if settings.judge is not None else None
+        )
+        result = asyncio.run(evaluate_rag(traces, settings, judge_provider=judge_provider))
+    except (ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    summary = result["summary"]
+    typer.echo(f"RAG examples         {summary['example_count']}")
+    typer.echo("Metric               Average")
+    for metric, average in summary["averages"].items():
+        display = f"{average:.3f}" if average is not None else "n/a"
+        count = summary["scored_counts"][metric]
+        typer.echo(f"{metric:<20} {display} ({count} scored)")
+    typer.echo(f"Judge cost           ${summary['total_judge_cost']:.6f}")
+    typer.echo(f"Judge latency        {summary['total_judge_latency_ms']:.1f} ms")
+    if output is not None:
+        typer.echo(f"Report saved         {output}")
 
 
 @app.command()

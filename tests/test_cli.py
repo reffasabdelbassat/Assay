@@ -101,3 +101,32 @@ def test_run_cli_supports_fake_judge_without_live_api(tmp_path: Path, monkeypatc
     score = connection.execute("SELECT details_json FROM scores WHERE scorer='llm_judge'").fetchone()
     assert json.loads(score[0]) == {"reason": "Accurate and concise.", "repeats": 1}
     connection.close()
+
+
+def test_rag_cli_reports_retrieval_metrics_without_live_judge(tmp_path: Path) -> None:
+    dataset = tmp_path / "rag.jsonl"
+    dataset.write_text(
+        json.dumps({
+            "id": "capital",
+            "question": "What is the capital of France?",
+            "answer": "Paris.",
+            "relevant_document_ids": ["paris"],
+            "retrieved_documents": [
+                {"id": "noise", "text": "Noise."},
+                {"id": "paris", "text": "Paris is the capital."},
+            ],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    config = tmp_path / "rag.yaml"
+    config.write_text("retrieval_k: 2\n", encoding="utf-8")
+    report = tmp_path / "report.json"
+
+    result = CliRunner().invoke(cli.app, [
+        "rag-eval", str(dataset), "--config", str(config), "--output", str(report),
+    ])
+
+    assert result.exit_code == 0, result.stdout
+    assert "recall_at_2" in result.stdout
+    assert "0.500 (1 scored)" in result.stdout
+    assert json.loads(report.read_text(encoding="utf-8"))["summary"]["averages"]["mrr"] == 0.5

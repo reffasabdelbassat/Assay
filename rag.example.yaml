@@ -1,0 +1,12 @@
+# Retrieval metrics run locally. Add judge settings to enable the two answer metrics.
+retrieval_k: 5
+
+# Optional: remove the comment marker and set your judge model and API key
+# to score faithfulness and answer relevance.
+# judge:
+#   provider: anthropic
+#   model: claude-haiku-5-5
+#   rubric: "Use a 0 to 1 scale and be strict about evidence."
+#   prices:
+#     input_per_token: 0.0000008
+#     output_per_token: 0.000004

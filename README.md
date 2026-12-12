@@ -23,6 +23,7 @@ assay run data/sample.jsonl --config config.yaml --no-cache
 assay compare data/sample.jsonl --config comparison.example.yaml
 assay compare data/sample.jsonl --config comparison-pairwise.example.yaml
 assay repeat data/sample.jsonl --config config.yaml --repeats 5
+assay rag-eval data/rag-sample.jsonl --config rag.example.yaml --output rag-report.json
 assay baseline set release --run-id 12 --database assay.sqlite3
 assay regress --baseline-name release --run-id 18 --database assay.sqlite3 --max-drop 0.02
 assay baseline list --database assay.sqlite3
@@ -58,6 +59,12 @@ assay audit agreement --run-id 12 --labels audit.jsonl --database assay.sqlite3
 ```
 
 The export takes a random sample from all judge-scored answers in the run. Reusing the same `--seed` with the same database contents selects the same sample. The default seed is `0`. The agreement command uses the run's configured pass threshold for both human and judge labels. It requires 30–50 completed labels and reports agreement percentage and score error.
+
+## RAG evaluation
+
+RAG traces use JSONL rows with `id`, `question`, `answer`, `relevant_document_ids`, and `retrieved_documents` (each document has an `id` and `text`). Run `assay rag-eval data/rag-sample.jsonl --config rag.example.yaml` to calculate retrieval recall@k and mean reciprocal rank. Rows without relevance labels are excluded from those metric averages.
+
+To also score faithfulness and answer relevance, add a `judge` section to the RAG YAML with a provider, model, rubric, and optional per-token prices. Faithfulness receives the retrieved document text as context; answer relevance is judged separately using the question and answer. `--output report.json` saves per-example scores and the aggregate summary. RAG judge evaluation uses the configured judge provider and may make API calls; the test suite uses a fake provider only.
 
 Each dataset line needs an `id` and an `input`; `expected` is optional. `id` is saved as `example_key` and supports comparing the same example across runs. Built-in scorers are `exact_match`, `contains_text`, `regex_match`, and `valid_json`. Regex uses the configured `regex_pattern` when present, otherwise it treats `expected` as the pattern. Scorers requiring an expected value return a failed score when it is absent.
 
