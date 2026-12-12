@@ -88,7 +88,19 @@ The included comparison prices were checked on 2026-11-21: [Anthropic](https://w
 
 ## Add a scorer
 
-Subclass `assay.scorers.base.Scorer`, set a stable `name`, and implement `score(output, expected)` to return a `ScoreResult`. Add it to `build_scorers` or construct a scorer list in your own runner integration.
+Subclass `assay.scorers.base.Scorer`, set a stable `name`, and implement `score(output, expected)` to return a `ScoreResult`. Register a factory at application startup with `assay.plugins.register_scorer("starts_with", lambda options: StartsWithScorer(options["prefix"]))`, then select it in YAML under `scorers.plugins`, for example `starts_with: {prefix: "OK"}`. The built-in scorer settings remain available alongside registered plugins.
+
+Provider adapters can be added with `assay.plugins.register_provider("my_provider", factory)`. The factory receives `timeout_seconds` and must return an `assay.providers.base.Provider`. Both plugin types can also be published through Python package entry points: `assay.scorers` and `assay.providers`. For example:
+
+```toml
+[project.entry-points."assay.scorers"]
+starts-with = "my_package.scorers:factory"
+
+[project.entry-points."assay.providers"]
+my-provider = "my_package.provider:create_provider"
+```
+
+Scorer factories receive the scorer's YAML options dictionary. Provider factories receive `timeout_seconds`. Assay discovers installed entry points when building scorers or providers. Duplicate registration names are rejected unless explicitly replaced.
 
 ## Development
 

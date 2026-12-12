@@ -4,6 +4,7 @@ import json
 import re
 
 from assay.models import ScoreResult, ScorerSettings
+from assay.plugins import load_entrypoint_plugins, scorer_factory
 from assay.scorers.base import Scorer
 
 
@@ -66,7 +67,8 @@ class ValidJsonScorer(Scorer):
 
 
 def build_scorers(settings: ScorerSettings) -> list[Scorer]:
-    """Construct enabled scorers in a stable order."""
+    """Construct enabled built-in and registered plugin scorers in a stable order."""
+    load_entrypoint_plugins("assay.scorers")
     scorers: list[Scorer] = []
     if settings.exact_match:
         scorers.append(ExactMatchScorer(case_sensitive=settings.case_sensitive, strip_whitespace=settings.strip_whitespace))
@@ -76,4 +78,14 @@ def build_scorers(settings: ScorerSettings) -> list[Scorer]:
         scorers.append(RegexMatchScorer(pattern=settings.regex_pattern, case_sensitive=settings.case_sensitive))
     if settings.valid_json:
         scorers.append(ValidJsonScorer())
+    for name, options in settings.plugins.items():
+        factory = scorer_factory(name)
+        if factory is None:
+            raise ValueError(f"Scorer plugin {name!r} is not registered")
+        scorer = factory(options)
+        if not isinstance(scorer, Scorer):
+            raise TypeError(f"Scorer plugin {name!r} must return a Scorer instance")
+        if scorer.name != name:
+            raise ValueError(f"Scorer plugin {name!r} returned a scorer named {scorer.name!r}")
+        scorers.append(scorer)
     return scorers

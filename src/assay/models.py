@@ -71,7 +71,7 @@ class JudgeSettings(BaseModel):
 
 
 class ScorerSettings(BaseModel):
-    """Configuration for the built-in scorer plugin names."""
+    """Configuration for built-in scorers and registered scorer plugins."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -82,6 +82,7 @@ class ScorerSettings(BaseModel):
     case_sensitive: bool = True
     strip_whitespace: bool = True
     regex_pattern: str | None = None
+    plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("regex_pattern")
     @classmethod
