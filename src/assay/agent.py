@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 from collections import Counter
 from pathlib import Path
@@ -80,7 +82,7 @@ def _edit_distance(left: list[str], right: list[str]) -> int:
     return row[-1]
 
 
-def score_agent_trace(trace: AgentTrace, config: AgentEvaluationConfig | None = None) -> list[ScoreResult]:
+async def score_agent_trace(trace: AgentTrace, config: AgentEvaluationConfig | None = None) -> list[ScoreResult]:
     """Measure tool path, tool selection, wasted calls, and final answer quality."""
     settings = config or AgentEvaluationConfig()
     expected = trace.expected_tool_path
@@ -124,19 +126,21 @@ def score_agent_trace(trace: AgentTrace, config: AgentEvaluationConfig | None = 
 
     for scorer in build_scorers(settings.final_scorers):
         result = scorer.score(trace.answer, trace.expected)
+        if inspect.isawaitable(result):
+            result = await result
         result.details["stage"] = "final_answer"
         results.append(result)
     return results
 
 
-def evaluate_agent(
+async def evaluate_agent(
     traces: list[AgentTrace], config: AgentEvaluationConfig | None = None,
 ) -> dict[str, Any]:
     """Evaluate traces and return per-example results with aggregate averages."""
     examples: list[dict[str, Any]] = []
     values: dict[str, list[float]] = {}
-    for trace in traces:
-        scores = score_agent_trace(trace, config)
+    scored_examples = await asyncio.gather(*(score_agent_trace(trace, config) for trace in traces))
+    for trace, scores in zip(traces, scored_examples):
         for score in scores:
             values.setdefault(score.scorer, []).append(score.score)
         examples.append({

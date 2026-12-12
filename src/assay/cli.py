@@ -152,7 +152,7 @@ def agent_eval(
     try:
         settings = load_agent_config(config)
         traces = load_agent_dataset(dataset)
-        result = evaluate_agent(traces, settings)
+        result = asyncio.run(evaluate_agent(traces, settings))
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
