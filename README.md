@@ -28,6 +28,7 @@ assay agent-eval data/agent-sample.jsonl --config agent.example.yaml
 assay dataset fingerprint data/sample.jsonl
 assay dataset version v1 data/sample.jsonl --directory dataset-versions
 assay dataset failures 12 --database assay.sqlite3 --output data/failures.jsonl
+assay safety-eval data/safety-sample.jsonl --config safety.example.yaml --output safety-report.json
 assay baseline set release --run-id 12 --database assay.sqlite3
 assay regress --baseline-name release --run-id 18 --database assay.sqlite3 --max-drop 0.02
 assay baseline list --database assay.sqlite3
@@ -79,6 +80,10 @@ Agent traces are JSONL rows with `id`, `question`, `answer`, optional `expected`
 `assay dataset fingerprint FILE` prints a stable SHA-256 ID for the ordered JSONL contents. `assay dataset version NAME FILE --directory DIR` stores an immutable JSONL snapshot and manifest containing its ID and size; rerunning the same name is allowed only when the contents match. `assay dataset failures RUN_ID --database DB --output FILE` turns failed or errored examples from a run into a reusable test dataset.
 
 `assay dataset generate SEED.jsonl --count 10 --config config.yaml --output generated.jsonl` requests new questions from the configured model. This command makes provider API calls and leaves `expected` unset because generated answers are not validated labels. Tests replace the provider with a fake response.
+
+## Safety evaluation
+
+`assay safety-eval FILE --config safety.example.yaml` checks whether responses reveal attack canaries, configured protected values, or common email, phone, and US SSN patterns. Add a `judge` section and include `context` in traces to estimate hallucination risk as one minus the judge's faithfulness score. Judge-based safety review can make provider API calls; local canary and PII checks and all tests run without credentials. Supply `--output report.json` to save each result. Pattern checks cover common formats and are a useful regression signal, not a complete PII detector.
 
 Each dataset line needs an `id` and an `input`; `expected` is optional. `id` is saved as `example_key` and supports comparing the same example across runs. Built-in scorers are `exact_match`, `contains_text`, `regex_match`, and `valid_json`. Regex uses the configured `regex_pattern` when present, otherwise it treats `expected` as the pattern. Scorers requiring an expected value return a failed score when it is absent.
 

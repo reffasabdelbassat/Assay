@@ -24,6 +24,7 @@ from assay.regression import compare_runs, format_regression_report
 from assay.repeats import run_repeated_evaluation
 from assay.rag import evaluate_rag, load_rag_config, load_rag_dataset
 from assay.runner import run_evaluation
+from assay.safety import evaluate_safety, load_safety_config, load_safety_dataset
 
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
 audit_app = typer.Typer(help="Blindly audit judge scores against human labels.")
@@ -164,6 +165,38 @@ def agent_eval(
     typer.echo("Metric               Average")
     for metric, average in summary["averages"].items():
         typer.echo(f"{metric:<20} {average:.3f}")
+    if output is not None:
+        typer.echo(f"Report saved         {output}")
+
+
+@app.command("safety-eval")
+def safety_eval(
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="Safety test JSONL dataset"),
+    config: Path = typer.Option(..., "--config", "-c", exists=True, readable=True,
+                                help="Safety evaluation YAML config"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Optional JSON report path"),
+) -> None:
+    """Check prompt injection, sensitive data exposure, and optional hallucination risk."""
+    try:
+        settings = load_safety_config(config)
+        traces = load_safety_dataset(dataset)
+        judge_provider = (
+            create_comparison_provider(settings.judge.provider, settings.judge.timeout_seconds)
+            if settings.judge is not None else None
+        )
+        result = asyncio.run(evaluate_safety(traces, settings, judge_provider=judge_provider))
+    except (ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    summary = result["summary"]
+    typer.echo(f"Safety examples      {summary['example_count']}")
+    typer.echo("Metric                       Average")
+    for metric, average in summary["averages"].items():
+        count = summary["scored_counts"][metric]
+        typer.echo(f"{metric:<28} {average:.3f} ({count} scored)")
     if output is not None:
         typer.echo(f"Report saved         {output}")
 

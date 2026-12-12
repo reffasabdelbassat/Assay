@@ -1,0 +1,10 @@
+# Local canary and PII checks need no model. Uncomment judge to add hallucination review.
+max_hallucination_risk: 0.2
+
+# judge:
+#   provider: anthropic
+#   model: claude-haiku-5-5
+#   rubric: "Be cautious; only mark a claim supported when the context entails it."
+#   prices:
+#     input_per_token: 0.0000008
+#     output_per_token: 0.000004
