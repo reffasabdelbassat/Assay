@@ -148,3 +148,44 @@ def test_agent_cli_reports_tool_and_final_answer_metrics(tmp_path: Path) -> None
     assert "tool_precision" in result.stdout
     assert "wasted_tool_calls" in result.stdout
     assert "exact_match" in result.stdout
+
+
+def test_dataset_cli_fingerprints_and_versions_dataset(tmp_path: Path) -> None:
+    dataset = tmp_path / "questions.jsonl"
+    dataset.write_text('{"id":"a","input":"Q","expected":"A"}\n', encoding="utf-8")
+    versions = tmp_path / "versions"
+    runner = CliRunner()
+
+    fingerprint = runner.invoke(cli.app, ["dataset", "fingerprint", str(dataset)])
+    version = runner.invoke(cli.app, [
+        "dataset", "version", "v1", str(dataset), "--directory", str(versions),
+    ])
+
+    assert fingerprint.exit_code == 0, fingerprint.stdout
+    assert "Dataset fingerprint" in fingerprint.stdout
+    assert version.exit_code == 0, version.stdout
+    assert (versions / "v1.jsonl").exists()
+    assert (versions / "v1.manifest.json").exists()
+
+
+def test_dataset_cli_generates_questions_with_fake_provider(tmp_path: Path, monkeypatch) -> None:
+    seed = tmp_path / "seed.jsonl"
+    seed.write_text('{"id":"seed","input":"Seed question?"}\n', encoding="utf-8")
+    config = tmp_path / "config.yaml"
+    config.write_text("provider: anthropic\nmodel: fake\ngeneration:\n  retries: 0\n", encoding="utf-8")
+    output = tmp_path / "generated.jsonl"
+
+    class FakeGenerator:
+        name = "fake"
+
+        async def generate(self, **kwargs) -> ProviderResponse:
+            return ProviderResponse(output='["Variant one?", "Variant two?"]')
+
+    monkeypatch.setattr(cli, "create_provider", lambda settings: FakeGenerator())
+    result = CliRunner().invoke(cli.app, [
+        "dataset", "generate", str(seed), "--count", "2", "--config", str(config), "--output", str(output),
+    ])
+
+    assert result.exit_code == 0, result.stdout
+    assert len(output.read_text(encoding="utf-8").splitlines()) == 2
+    assert "Generated 2 questions" in result.stdout

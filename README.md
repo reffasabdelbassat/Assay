@@ -25,6 +25,9 @@ assay compare data/sample.jsonl --config comparison-pairwise.example.yaml
 assay repeat data/sample.jsonl --config config.yaml --repeats 5
 assay rag-eval data/rag-sample.jsonl --config rag.example.yaml --output rag-report.json
 assay agent-eval data/agent-sample.jsonl --config agent.example.yaml
+assay dataset fingerprint data/sample.jsonl
+assay dataset version v1 data/sample.jsonl --directory dataset-versions
+assay dataset failures 12 --database assay.sqlite3 --output data/failures.jsonl
 assay baseline set release --run-id 12 --database assay.sqlite3
 assay regress --baseline-name release --run-id 18 --database assay.sqlite3 --max-drop 0.02
 assay baseline list --database assay.sqlite3
@@ -70,6 +73,12 @@ To also score faithfulness and answer relevance, add a `judge` section to the RA
 ## Agent evaluation
 
 Agent traces are JSONL rows with `id`, `question`, `answer`, optional `expected`, `expected_tool_path`, and `observed_tool_path`. Run `assay agent-eval data/agent-sample.jsonl --config agent.example.yaml` to compare ordered tool paths, calculate tool precision/recall/F1 and unnecessary tool calls, and score final answers with the selected built-in scorers. The path similarity score is one minus normalized edit distance, so order and extra or missing calls affect it. Use `--output report.json` to save detailed per-example results. This evaluation is deterministic and needs no model API.
+
+## Dataset utilities
+
+`assay dataset fingerprint FILE` prints a stable SHA-256 ID for the ordered JSONL contents. `assay dataset version NAME FILE --directory DIR` stores an immutable JSONL snapshot and manifest containing its ID and size; rerunning the same name is allowed only when the contents match. `assay dataset failures RUN_ID --database DB --output FILE` turns failed or errored examples from a run into a reusable test dataset.
+
+`assay dataset generate SEED.jsonl --count 10 --config config.yaml --output generated.jsonl` requests new questions from the configured model. This command makes provider API calls and leaves `expected` unset because generated answers are not validated labels. Tests replace the provider with a fake response.
 
 Each dataset line needs an `id` and an `input`; `expected` is optional. `id` is saved as `example_key` and supports comparing the same example across runs. Built-in scorers are `exact_match`, `contains_text`, `regex_match`, and `valid_json`. Regex uses the configured `regex_pattern` when present, otherwise it treats `expected` as the pattern. Scorers requiring an expected value return a failed score when it is absent.
 

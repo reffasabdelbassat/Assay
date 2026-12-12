@@ -9,7 +9,13 @@ import typer
 from assay.config import load_comparison_config, load_config, load_price_catalog
 from assay.comparison import run_comparison
 from assay.agent import evaluate_agent, load_agent_config, load_agent_dataset
-from assay.dataset import load_dataset
+from assay.dataset import (
+    dataset_fingerprint,
+    export_failed_examples,
+    generate_synthetic_questions,
+    load_dataset,
+    save_dataset_version,
+)
 from assay.models import AssayConfig, ComparisonConfig
 from assay.providers.base import Provider
 from assay.providers.factory import create_provider as provider_factory
@@ -22,8 +28,10 @@ from assay.runner import run_evaluation
 app = typer.Typer(help="Evaluate an LLM against a JSONL dataset.")
 audit_app = typer.Typer(help="Blindly audit judge scores against human labels.")
 baseline_app = typer.Typer(help="Manage named evaluation baselines.")
+dataset_app = typer.Typer(help="Inspect, version, and curate JSONL datasets.")
 app.add_typer(audit_app, name="audit")
 app.add_typer(baseline_app, name="baseline")
+app.add_typer(dataset_app, name="dataset")
 
 
 def create_provider(settings: AssayConfig) -> Provider:
@@ -158,6 +166,75 @@ def agent_eval(
         typer.echo(f"{metric:<20} {average:.3f}")
     if output is not None:
         typer.echo(f"Report saved         {output}")
+
+
+@dataset_app.command("fingerprint")
+def dataset_fingerprint_command(
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="Input JSONL dataset"),
+) -> None:
+    """Print the content ID and size of a JSONL dataset."""
+    try:
+        examples = load_dataset(dataset)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Dataset fingerprint  {dataset_fingerprint(examples)}")
+    typer.echo(f"Examples             {len(examples)}")
+
+
+@dataset_app.command("generate")
+def dataset_generate(
+    seed_dataset: Path = typer.Argument(..., exists=True, readable=True, help="Seed questions in JSONL"),
+    count: int = typer.Option(..., "--count", min=1, max=100, help="Number of new questions to request"),
+    config: Path = typer.Option(..., "--config", "-c", exists=True, readable=True,
+                                help="Provider and generation settings YAML"),
+    output: Path = typer.Option(..., "--output", "-o", help="Output JSONL path"),
+) -> None:
+    """Generate synthetic question variants using the configured provider."""
+    try:
+        settings = load_config(config)
+        seed_examples = load_dataset(seed_dataset)
+        generated = asyncio.run(generate_synthetic_questions(
+            seed_examples, count, settings, create_provider(settings),
+        ))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w", encoding="utf-8", newline="\n") as stream:
+            for example in generated:
+                stream.write(example.model_dump_json(exclude_none=True) + "\n")
+    except (ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Generated {len(generated)} questions to {output}")
+
+
+@dataset_app.command("failures")
+def dataset_failures(
+    run_id: int = typer.Argument(..., min=1, help="Run ID to curate failed examples from"),
+    output: Path = typer.Option(..., "--output", "-o", help="Output JSONL path"),
+    database: Path = typer.Option(Path("assay.sqlite3"), "--database", "-d", help="Assay SQLite database"),
+) -> None:
+    """Turn failed or errored answers from a run into a new dataset."""
+    try:
+        count = export_failed_examples(database, run_id, output)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Exported {count} failed examples to {output}")
+
+
+@dataset_app.command("version")
+def dataset_version(
+    name: str = typer.Argument(..., help="Immutable version name, such as v1 or release-2026-12"),
+    dataset: Path = typer.Argument(..., exists=True, readable=True, help="Input JSONL dataset"),
+    directory: Path = typer.Option(Path("dataset-versions"), "--directory", help="Snapshot storage directory"),
+) -> None:
+    """Save an immutable content-addressed snapshot and manifest."""
+    try:
+        examples = load_dataset(dataset)
+        manifest = save_dataset_version(name, examples, directory, source=str(dataset))
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Version              {manifest['name']}")
+    typer.echo(f"Fingerprint          {manifest['fingerprint']}")
+    typer.echo(f"Examples             {manifest['example_count']}")
+    typer.echo(f"Snapshot             {directory / (name + '.jsonl')}")
 
 
 @app.command()
