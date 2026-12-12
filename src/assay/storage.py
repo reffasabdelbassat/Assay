@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import random
 import sqlite3
 from datetime import datetime, timezone
@@ -289,6 +290,71 @@ class Storage:
     def list_baselines(self) -> list[dict[str, Any]]:
         rows = self.connection.execute("SELECT name,run_id,set_at FROM baselines ORDER BY name").fetchall()
         return [dict(row) for row in rows]
+
+    def list_run_history(self) -> list[dict[str, Any]]:
+        """Return dashboard-ready run summaries and stable dataset fingerprints."""
+        runs = self.connection.execute("""SELECT id,started_at,finished_at,status,config_json,
+                comparison_id,prompt_version,error
+            FROM runs ORDER BY started_at,id""").fetchall()
+        examples_by_run: dict[int, list[dict[str, Any]]] = {}
+        for row in self.connection.execute("""SELECT run_id,example_key,input,expected
+                FROM examples ORDER BY run_id,example_key"""):
+            examples_by_run.setdefault(row["run_id"], []).append({
+                "id": row["example_key"], "input": row["input"], "expected": row["expected"],
+            })
+        scorers_by_run: dict[int, set[str]] = {}
+        for row in self.connection.execute("""SELECT e.run_id,s.scorer FROM scores s
+                JOIN responses r ON r.id=s.response_id JOIN examples e ON e.id=r.example_id
+                GROUP BY e.run_id,s.scorer"""):
+            scorers_by_run.setdefault(row["run_id"], set()).add(row["scorer"])
+
+        history = []
+        for row in runs:
+            item = dict(row)
+            config = json.loads(item.pop("config_json"))
+            dataset_payload = json.dumps(
+                examples_by_run.get(item["id"], []), ensure_ascii=False,
+                sort_keys=True, separators=(",", ":"),
+            )
+            item.update({
+                "provider": config.get("provider"),
+                "model": config.get("model"),
+                "scorers": sorted(scorers_by_run.get(item["id"], set())),
+                "dataset_id": hashlib.sha256(dataset_payload.encode("utf-8")).hexdigest()[:12],
+                "example_count": len(examples_by_run.get(item["id"], [])),
+                **self.summary(item["id"]),
+            })
+            history.append(item)
+        return history
+
+    def run_details(self, run_id: int) -> list[dict[str, Any]]:
+        """Return examples, outputs, errors, and all score details for one run."""
+        if self.connection.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone() is None:
+            raise ValueError(f"Run {run_id} does not exist")
+        examples = self.connection.execute("""SELECT e.id AS example_id,e.example_key,e.input,e.expected,
+                r.id AS response_id,r.provider,r.model,r.output,r.error AS response_error,
+                r.input_tokens,r.output_tokens,r.cost,r.latency_ms,r.attempts,r.cache_hit
+            FROM examples e LEFT JOIN responses r ON r.example_id=e.id
+            WHERE e.run_id=? ORDER BY e.example_key""", (run_id,)).fetchall()
+        scores_by_response: dict[int, list[dict[str, Any]]] = {}
+        for row in self.connection.execute("""SELECT s.* FROM scores s JOIN responses r ON r.id=s.response_id
+                JOIN examples e ON e.id=r.example_id WHERE e.run_id=? ORDER BY s.scorer""", (run_id,)):
+            score = dict(row)
+            score["details"] = json.loads(score.pop("details_json"))
+            scores_by_response.setdefault(score["response_id"], []).append(score)
+        details = []
+        for row in examples:
+            item = dict(row)
+            item["scores"] = scores_by_response.get(item["response_id"], []) if item["response_id"] is not None else []
+            judge = next((score for score in item["scores"] if score["scorer"] == "llm_judge"), None)
+            exact = next((score for score in item["scores"] if score["scorer"] == "exact_match"), None)
+            item["passed"] = bool(judge["passed"]) if judge is not None else (
+                bool(exact["passed"]) if exact is not None else None
+            )
+            item["judge_score"] = judge["score"] if judge is not None else None
+            item["judge_reason"] = (judge["details"].get("reason") if judge is not None else None)
+            details.append(item)
+        return details
 
     def judge_audit_items(self, run_id: int, limit: int = 50, *, seed: int = 0) -> list[dict[str, Any]]:
         """Return a reproducible random sample of blindable judged answers."""
